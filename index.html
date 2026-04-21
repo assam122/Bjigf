@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>لعبة الروابط الطبية - Medical Connections</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Tajawal', sans-serif; background-color: #fdfdfd; }
+        .tile-selected { background-color: #111827 !important; color: white !important; transform: translateY(-4px); box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); }
+        .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-lg mx-auto flex flex-col items-center">
+        <!-- Header -->
+        <header class="text-center mb-6">
+            <h1 class="text-3xl font-bold text-gray-900 mb-2">الروابط الطبية <span class="text-blue-600">Synapses</span></h1>
+            <p class="text-sm text-gray-500">قم بتكوين 4 مجموعات. كل مجموعة تحتوي على (عرض، علاج، فحص، وعامل خطر).</p>
+        </header>
+
+        <!-- Legend -->
+        <div class="flex flex-wrap justify-center gap-4 mb-6 bg-white border p-3 rounded-2xl shadow-sm w-full">
+            <div class="flex items-center gap-2"><span class="dot bg-green-500"></span><span class="text-xs font-bold text-gray-600">عرض</span></div>
+            <div class="flex items-center gap-2"><span class="dot bg-blue-500"></span><span class="text-xs font-bold text-gray-600">علاج</span></div>
+            <div class="flex items-center gap-2"><span class="dot bg-purple-500"></span><span class="text-xs font-bold text-gray-600">فحص</span></div>
+            <div class="flex items-center gap-2"><span class="dot bg-red-500"></span><span class="text-xs font-bold text-gray-600">خطر</span></div>
+        </div>
+
+        <!-- Game Grid -->
+        <div id="grid" class="grid grid-cols-4 gap-2 w-full mb-6"></div>
+
+        <!-- Status -->
+        <div class="w-full flex flex-col items-center gap-4">
+            <div class="bg-white border px-6 py-2 rounded-full shadow-sm text-sm">
+                المحاولات المتبقية: <span id="mistakes" class="font-bold text-blue-600">••••</span>
+            </div>
+
+            <div id="selection-viewer" class="w-full bg-gray-50 border-2 border-dashed rounded-3xl p-4 min-h-[80px] flex flex-wrap justify-center items-center gap-2">
+                <span class="text-gray-300 italic text-sm">المربعات المختارة ستظهر هنا</span>
+            </div>
+
+            <div id="message" class="hidden px-4 py-2 rounded-full text-sm font-bold shadow-md"></div>
+
+            <!-- Controls -->
+            <div class="flex gap-2 w-full justify-center">
+                <button onclick="shuffleGrid()" class="px-4 py-2 border rounded-full text-sm font-bold hover:bg-gray-50">تبديل</button>
+                <button onclick="deselectAll()" class="px-4 py-2 border rounded-full text-sm font-bold hover:bg-gray-50">إلغاء الكل</button>
+                <button id="submit-btn" onclick="checkSelection()" disabled class="px-8 py-2 bg-gray-100 text-gray-400 rounded-full text-sm font-bold transition-all">إرسال</button>
+            </div>
+        </div>
+
+        <div id="solved-area" class="w-full mt-6 space-y-2"></div>
+    </div>
+
+    <script>
+        const data = [
+            { label: 'عطش شديد', type: 'green', disease: 'السكري' },
+            { label: 'ميتفورمين', type: 'blue', disease: 'السكري' },
+            { label: 'فحص التراكمي', type: 'purple', disease: 'السكري' },
+            { label: 'السمنة المفرطة', type: 'red', disease: 'السكري' },
+            
+            { label: 'دوخة مستمرة', type: 'green', disease: 'ضغط الدم' },
+            { label: 'أملوديبين', type: 'blue', disease: 'ضغط الدم' },
+            { label: 'جهاز الضغط', type: 'purple', disease: 'ضغط الدم' },
+            { label: 'كثرة الأملاح', type: 'red', disease: 'ضغط الدم' },
+            
+            { label: 'ضيق تنفس', type: 'green', disease: 'الربو' },
+            { label: 'بخاخ فنتولين', type: 'blue', disease: 'الربو' },
+            { label: 'قياس التنفس', type: 'purple', disease: 'الربو' },
+            { label: 'تلوث الهواء', type: 'red', disease: 'الربو' },
+            
+            { label: 'قشعريرة فجائية', type: 'green', disease: 'الإنفلونزا' },
+            { label: 'تاميفلو', type: 'blue', disease: 'الإنفلونزا' },
+            { label: 'مسحة PCR', type: 'purple', disease: 'الإنفلونزا' },
+            { label: 'ضعف المناعة', type: 'red', disease: 'الإنفلونزا' }
+        ];
+
+        let selected = [];
+        let mistakes = 4;
+        let solved = [];
+        let items = [...data];
+
+        function init() {
+            items = items.sort(() => Math.random() - 0.5);
+            render();
+        }
+
+        function render() {
+            const grid = document.getElementById('grid');
+            grid.innerHTML = '';
+            items.forEach((item, index) => {
+                if (solved.includes(item.disease)) return;
+                const btn = document.createElement('button');
+                btn.className = `relative aspect-[4/5] bg-white border rounded-xl p-1 text-[10px] font-bold uppercase transition-all flex items-center justify-center text-center shadow-sm hover:shadow-md ${selected.includes(index) ? 'tile-selected' : ''}`;
+                btn.onclick = () => toggleSelect(index);
+                btn.innerHTML = `<span class="dot absolute top-2 left-2 bg-${item.type === 'green' ? 'green-500' : item.type === 'blue' ? 'blue-500' : item.type === 'purple' ? 'purple-500' : 'red-500'}"></span>${item.label}`;
+                grid.appendChild(btn);
+            });
+            updateUI();
+        }
+
+        function toggleSelect(index) {
+            if (selected.includes(index)) {
+                selected = selected.filter(i => i !== index);
+            } else if (selected.length < 4) {
+                selected.push(index);
+            }
+            render();
+        }
+
+        function updateUI() {
+            const viewer = document.getElementById('selection-viewer');
+            const submitBtn = document.getElementById('submit-btn');
+            const mistakeDisplay = document.getElementById('mistakes');
+            
+            mistakeDisplay.innerText = '•'.repeat(mistakes);
+            
+            if (selected.length === 0) {
+                viewer.innerHTML = '<span class="text-gray-300 italic text-sm">المربعات المختارة ستظهر هنا</span>';
+                submitBtn.disabled = true;
+                submitBtn.className = "px-8 py-2 bg-gray-100 text-gray-400 rounded-full text-sm font-bold";
+            } else {
+                viewer.innerHTML = selected.map(i => `<span class="px-3 py-1 bg-white border rounded-full text-xs font-bold">${items[i].label}</span>`).join('');
+                submitBtn.disabled = selected.length !== 4;
+                if (selected.length === 4) {
+                    submitBtn.className = "px-8 py-2 bg-blue-600 text-white rounded-full text-sm font-bold shadow-lg";
+                } else {
+                    submitBtn.className = "px-8 py-2 bg-gray-100 text-gray-400 rounded-full text-sm font-bold";
+                }
+            }
+        }
+
+        function deselectAll() { selected = []; render(); }
+        function shuffleGrid() { items = items.sort(() => Math.random() - 0.5); render(); }
+
+        function checkSelection() {
+            const selectedItems = selected.map(i => items[i]);
+            const disease = selectedItems[0].disease;
+            const isCorrect = selectedItems.every(i => i.disease === disease);
+
+            if (isCorrect) {
+                solved.push(disease);
+                showMsg(`عمل رائع! لقد وجدت مجموعة ${disease}`, "bg-green-100 text-green-700");
+                const area = document.getElementById('solved-area');
+                area.innerHTML += `<div class="bg-blue-50 border border-blue-100 p-4 rounded-2xl text-center"><h3 class="text-blue-800 font-bold mb-1">${disease}</h3><div class="text-[10px] text-blue-600 opacity-70">${selectedItems.map(i => i.label).join(' | ')}</div></div>`;
+                if (solved.length === 4) {
+                    confetti();
+                    showMsg("مبروك! لقد فزت باللعبة!", "bg-blue-600 text-white");
+                }
+            } else {
+                mistakes--;
+                showMsg("خطأ، هذه العناصر لا تنتمي لنفس المرض", "bg-red-100 text-red-700");
+                if (mistakes === 0) {
+                    showMsg("انتهت المحاولات! حاول مرة أخرى", "bg-black text-white");
+                    setTimeout(() => location.reload(), 3000);
+                }
+            }
+            selected = [];
+            render();
+        }
+
+        function showMsg(txt, cls) {
+            const m = document.getElementById('message');
+            m.className = "px-4 py-2 rounded-full text-sm font-bold shadow-md block " + cls;
+            m.innerText = txt;
+            m.classList.remove('hidden');
+            setTimeout(() => m.classList.add('hidden'), 3000);
+        }
+
+        init();
+    </script>
+</body>
+</html>
